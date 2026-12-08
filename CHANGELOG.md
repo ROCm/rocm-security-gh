@@ -19,6 +19,16 @@ ones:
 
 ## [Unreleased]
 
+### Fixed
+
+- gitleaks with `scan_mode: changed` no longer fails on a pull request
+  whose base branch moved further ahead than the PR has commits, for
+  example after merging the base branch into the PR. The scanner's
+  anonymous `git fetch` of more history got HTTP 401 from GitHub on the
+  hosted runner, and the scan stopped with "Cannot scope the scan to
+  ... commit(s) ... in the range have parents missing from the clone".
+  These fetches now use HTTP/1.1.
+
 ## [v1.0.9] - 2026-11-18
 
 ### Scanner versions

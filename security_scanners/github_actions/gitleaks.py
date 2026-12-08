@@ -92,6 +92,12 @@ Z40 = "0" * 40
 # Successive `git fetch --deepen` amounts tried, in commits, before
 # falling back to fetching the full history of the PR's base and head.
 _DEEPEN_STEPS: tuple[int, ...] = (64, 256, 1024, 4096)
+# Leading arguments of every `git fetch` this module runs. The fetches are
+# anonymous, and from some source addresses GitHub answers an anonymous
+# protocol-v2 fetch over HTTP/2 with a 401 even for a public repository;
+# git cannot answer that challenge without credentials. Over HTTP/1.1 the
+# same fetch is served.
+_GIT_FETCH: tuple[str, ...] = ("-c", "http.version=HTTP/1.1", "fetch", "--no-tags")
 
 
 class _PullRequestRef(TypedDict):
@@ -280,9 +286,7 @@ def _deepen_until_range_is_complete(
             reason,
             " ".join(fetch_args),
         )
-        fetch = _git(
-            source_dir, "fetch", "--no-tags", *fetch_args, "origin", base_sha, head_sha
-        )
+        fetch = _git(source_dir, *_GIT_FETCH, *fetch_args, "origin", base_sha, head_sha)
         if fetch.returncode != 0:
             log.warning(
                 "git fetch %s exited %d: %s",
@@ -331,7 +335,7 @@ def _determine_log_opts(
         base_sha = pr["base"]["sha"]
         head_sha = pr["head"]["sha"]
         fetch_result = subprocess.run(
-            ["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha],
+            ["git", *_GIT_FETCH, "--depth=1", "origin", base_sha],
             cwd=source_dir,
             check=False,
             capture_output=True,

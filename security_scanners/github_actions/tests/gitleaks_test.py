@@ -361,6 +361,26 @@ class DetermineLogOptsTest(unittest.TestCase):
         self.assertEqual(log_opts, "aaa..bbb")
         self.assertNotIn("--no-merges", log_opts)
 
+    def test_pull_request_fetches_force_http_1_1(self):
+        event = {"pull_request": {"base": {"sha": "aaa"}, "head": {"sha": "bbb"}}}
+        with (
+            mock.patch("gitleaks.subprocess.run") as run,
+            mock.patch(
+                "gitleaks._missing_range_history",
+                side_effect=["parents missing", ""],
+            ),
+        ):
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            _determine_log_opts("changed", "pull_request", event)
+        fetches = [
+            call.args[0] for call in run.call_args_list if "fetch" in call.args[0]
+        ]
+        self.assertEqual(len(fetches), 2)
+        for fetch in fetches:
+            self.assertEqual(
+                fetch[:5], ["git", "-c", "http.version=HTTP/1.1", "fetch", "--no-tags"]
+            )
+
     def test_pull_request_target_is_explicitly_rejected(self):
         event = {"pull_request": {"base": {"sha": "aaa"}, "head": {"sha": "bbb"}}}
         with self.assertRaises(ValueError) as ctx:
