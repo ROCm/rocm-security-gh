@@ -15,7 +15,9 @@ on:
         description: >-
           'changed' (default) restricts each scanner to what the calling
           event touched -- commits for gitleaks, changed workflow files
-          for zizmor -- and requires a pull_request or push payload.
+          for zizmor, findings in changed manifests and IaC files and
+          their directories for trivy -- and requires a pull_request or
+          push payload.
           'all' scans everything in 'scan_path' and is required for
           schedule, workflow_dispatch and release events.
         required: false
@@ -66,7 +68,8 @@ on:
         description: >-
           Optional path to the repository's CodeQL YAML config, relative
           to the repository root. Use it to configure analysis scope,
-          including paths and paths-ignore.
+          including paths and paths-ignore, and to add queries on top of
+          security-extended.
         required: false
         type: string
         default: ""
@@ -214,7 +217,7 @@ jobs:
 
       - name: Upload SARIF report to code scanning
         if: always() && steps.scan.outputs.sarif_path != ''
-        uses: github/codeql-action/upload-sarif@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           sarif_file: ${{ steps.scan.outputs.sarif_path }}
           category: ${{ matrix.scanner }}
