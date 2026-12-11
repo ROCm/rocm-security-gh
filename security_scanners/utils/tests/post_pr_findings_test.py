@@ -295,23 +295,32 @@ class CollectionAndCoverageTest(unittest.TestCase):
 class TargetGateCoverageTest(unittest.TestCase):
     JOBS_PATH = "/repos/ROCm/example/actions/runs/42/jobs"
 
+    @staticmethod
+    def _target_job(conclusion: str, step_conclusion: str) -> dict[str, object]:
+        return {
+            "name": "security / codeql / target hrr results",
+            "conclusion": conclusion,
+            "steps": [
+                {
+                    "name": "Upload CodeQL target findings",
+                    "conclusion": step_conclusion,
+                }
+            ],
+        }
+
+    def _jobs_reasons(
+        self, jobs: list[dict[str, object]], observed: frozenset[str]
+    ) -> list[str]:
+        api = FakeApi()
+        api.keyed[(self.JOBS_PATH, "jobs")] = jobs
+        return job_coverage_reasons(api, context(), observed)  # type: ignore[arg-type]
+
     def _reasons(
         self, conclusion: str, step_conclusion: str, observed: frozenset[str]
     ) -> list[str]:
-        api = FakeApi()
-        api.keyed[(self.JOBS_PATH, "jobs")] = [
-            {
-                "name": "security / codeql / target hrr results",
-                "conclusion": conclusion,
-                "steps": [
-                    {
-                        "name": "Upload CodeQL target findings",
-                        "conclusion": step_conclusion,
-                    }
-                ],
-            }
-        ]
-        return job_coverage_reasons(api, context(), observed)  # type: ignore[arg-type]
+        return self._jobs_reasons(
+            [self._target_job(conclusion, step_conclusion)], observed
+        )
 
     def test_a_gate_failure_after_the_report_is_not_a_coverage_gap(self):
         self.assertEqual(self._reasons("failure", "success", frozenset({"codeql"})), [])
@@ -325,6 +334,18 @@ class TargetGateCoverageTest(unittest.TestCase):
         reasons = self._reasons("failure", "success", frozenset())
         self.assertEqual(len(reasons), 1)
         self.assertIn("no usable", reasons[0])
+
+    def test_a_failed_language_job_beside_a_target_gate_is_still_a_gap(self):
+        language_job = {
+            "name": "security / codeql / cpp",
+            "conclusion": "failure",
+            "steps": [{"name": "Upload CodeQL findings", "conclusion": "success"}],
+        }
+        reasons = self._jobs_reasons(
+            [self._target_job("failure", "success"), language_job],
+            frozenset({"codeql"}),
+        )
+        self.assertEqual(reasons, ["security / codeql / cpp concluded with failure."])
 
 
 class RollupJobCoverageTest(unittest.TestCase):
