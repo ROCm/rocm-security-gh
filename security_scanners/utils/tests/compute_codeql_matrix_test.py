@@ -752,7 +752,34 @@ class BuildCodeqlConfigTest(unittest.TestCase):
             ],
         )
 
-    def test_naming_the_baseline_query_in_an_id_list_drops_the_baseline_filter(
+    def test_including_the_baseline_query_in_an_id_list_drops_the_baseline_filter(
+        self,
+    ):
+        config = self._build(
+            "query-filters:\n"
+            "  - exclude:\n"
+            "      id: rust/cleartext-logging\n"
+            "  - include:\n"
+            "      id:\n"
+            "        - py/clear-text-logging-sensitive-data\n"
+            "        - actions/unpinned-tag\n"
+        )
+        self.assertEqual(
+            config["query-filters"],
+            [
+                {"exclude": {"id": "rust/cleartext-logging"}},
+                {
+                    "include": {
+                        "id": [
+                            "py/clear-text-logging-sensitive-data",
+                            "actions/unpinned-tag",
+                        ]
+                    }
+                },
+            ],
+        )
+
+    def test_excluding_the_baseline_query_in_an_id_list_keeps_the_baseline_filter(
         self,
     ):
         config = self._build(
@@ -766,6 +793,66 @@ class BuildCodeqlConfigTest(unittest.TestCase):
             config["query-filters"],
             [
                 {"exclude": {"id": ["rust/cleartext-logging", "actions/unpinned-tag"]}},
+                _BASELINE_FILTER,
+            ],
+        )
+
+    def test_excluding_the_baseline_query_then_a_broad_include_keeps_the_baseline_last(
+        self,
+    ):
+        config = self._build(
+            "query-filters:\n"
+            "  - exclude:\n"
+            "      id: actions/unpinned-tag\n"
+            "  - include:\n"
+            "      tags contain: security\n"
+        )
+        self.assertEqual(
+            config["query-filters"],
+            [
+                {"exclude": {"id": "actions/unpinned-tag"}},
+                {"include": {"tags contain": "security"}},
+                _BASELINE_FILTER,
+            ],
+        )
+
+    def test_a_narrowed_exclude_of_the_baseline_query_keeps_the_baseline_last(
+        self,
+    ):
+        config = self._build(
+            "query-filters:\n"
+            "  - exclude:\n"
+            "      id: actions/unpinned-tag\n"
+            "      precision: high\n"
+            "  - include:\n"
+            "      tags contain: security\n"
+        )
+        self.assertEqual(
+            config["query-filters"],
+            [
+                {"exclude": {"id": "actions/unpinned-tag", "precision": "high"}},
+                {"include": {"tags contain": "security"}},
+                _BASELINE_FILTER,
+            ],
+        )
+
+    def test_a_narrowed_include_of_the_baseline_query_keeps_the_baseline_last(
+        self,
+    ):
+        config = self._build(
+            "query-filters:\n"
+            "  - exclude:\n"
+            "      id: rust/cleartext-logging\n"
+            "  - include:\n"
+            "      id: actions/unpinned-tag\n"
+            "      precision: high\n"
+        )
+        self.assertEqual(
+            config["query-filters"],
+            [
+                {"exclude": {"id": "rust/cleartext-logging"}},
+                {"include": {"id": "actions/unpinned-tag", "precision": "high"}},
+                _BASELINE_FILTER,
             ],
         )
 

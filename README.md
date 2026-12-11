@@ -300,10 +300,11 @@ dangerous sink several functions away from where it entered.
   - Its `query-filters` are kept as written and the baseline's go last,
     so the repository's first filter still decides the default and a
     broad `include`, such as `{tags contain: security}`, does not turn
-    `actions/unpinned-tag` back on. A repository that names
-    `actions/unpinned-tag` by `id` in any `include` or `exclude` decides
-    that query itself, and the baseline's filter is left out: add
-    `- include: {id: actions/unpinned-tag}` to turn it back on.
+    `actions/unpinned-tag` back on. To turn it back on, add
+    `- include: {id: actions/unpinned-tag}`: an `include` that selects
+    the query by `id` alone leaves the baseline's filter out. An
+    `include` with other criteria, such as `precision`, or any
+    `exclude` keeps the baseline's filter.
   - Every other key, such as `paths-ignore`, is the repository's.
 - A query committed to the repository is referenced as
   `- uses: ./.github/codeql/<pack>/<Query>.ql` and resolves its

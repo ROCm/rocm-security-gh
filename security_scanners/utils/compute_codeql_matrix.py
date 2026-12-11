@@ -57,7 +57,9 @@ MAX_BUILDLESS_CPP_FILES = 1_000
 
 # Query filters every analysis gets. zizmor's `unpinned-uses` audit
 # reports the references `actions/unpinned-tag` does and can scope an
-# exception to one repository, which the CodeQL query cannot.
+# exception to one repository, which the CodeQL query cannot. Each entry
+# is an `exclude` selecting by `id` alone, which `_merge_query_filters`
+# relies on to decide when a repository `include` overrides it.
 BASELINE_QUERY_FILTERS: tuple[Mapping[str, object], ...] = (
     {"exclude": {"id": "actions/unpinned-tag"}},
 )
@@ -630,46 +632,43 @@ def validate_config_path(config_path: str, checkout_root: Path) -> str:
     return normalized
 
 
-def _named_query_ids(entry: object) -> frozenset[str]:
-    """Return the query ids an `include` or `exclude` filter names by `id`.
+def _id_only_query_ids(criteria: object) -> frozenset[str]:
+    """Return the query ids a filter's criteria select by `id` alone.
 
-    E.g. `{exclude: {id: [a, b]}}` names `a` and `b`, while
-    `{include: {tags contain: security}}` names none.
+    E.g. `{id: [a, b]}` selects `a` and `b`. `{id: a, precision: high}`
+    and `{tags contain: security}` select none: another criterion can
+    leave the named query unmatched.
     """
-    if not isinstance(entry, Mapping):
+    if not isinstance(criteria, Mapping) or set(criteria) != {"id"}:
         return frozenset()
-    ids: set[str] = set()
-    for action in ("include", "exclude"):
-        criteria = entry.get(action)
-        if not isinstance(criteria, Mapping):
-            continue
-        value = criteria.get("id")
-        if isinstance(value, str):
-            ids.add(value)
-        elif isinstance(value, list):
-            ids.update(item for item in value if isinstance(item, str))
-    return frozenset(ids)
+    value = criteria["id"]
+    if isinstance(value, str):
+        return frozenset({value})
+    if isinstance(value, list):
+        return frozenset(item for item in value if isinstance(item, str))
+    return frozenset()
 
 
 def _merge_query_filters(repository_filters: list[object]) -> list[object]:
     """Return the repository's query filters followed by the baseline's.
 
-    CodeQL applies filters in order: the first one decides whether
-    queries are included or excluded by default, and the last filter
-    matching a query decides it. The repository's list is kept as
-    written, so its first filter still decides the default. Each
-    baseline filter goes last, so a broad repository `include` such as
-    `{tags contain: security}` cannot undo it, and is dropped when the
-    repository names its query by `id`: that repository decides the
-    query itself. E.g. `[{include: {tags contain: security}}]` becomes
-    `[include security, exclude actions/unpinned-tag]`, while
-    `[{include: {id: actions/unpinned-tag}}]` is kept as is.
+    CodeQL's first filter sets the default and the last matching filter
+    decides each query, so the baseline goes last, where a broad
+    `include` such as `{tags contain: security}` cannot undo it. A
+    baseline filter is dropped only when a repository `include` selects
+    its query by `id` alone, e.g. `{include: {id: actions/unpinned-tag}}`.
     """
-    named = frozenset().union(*map(_named_query_ids, repository_filters))
+    included = frozenset().union(
+        *(
+            _id_only_query_ids(entry.get("include"))
+            for entry in repository_filters
+            if isinstance(entry, Mapping)
+        )
+    )
     baseline = [
         dict(entry)
         for entry in BASELINE_QUERY_FILTERS
-        if not _named_query_ids(entry) & named
+        if not _id_only_query_ids(entry.get("exclude")) & included
     ]
     return [*repository_filters, *baseline]
 

@@ -24,8 +24,9 @@ ones:
 - A `codeql_config_path` config with a broad `include` in its
   `query-filters`, such as `{tags contain: security}`, turned the
   baseline's excluded `actions/unpinned-tag` query back on. The baseline's
-  filters now follow the repository's, and only a repository that names
-  `actions/unpinned-tag` by `id` decides that query.
+  filters now follow the repository's, and only a repository `include`
+  that selects `actions/unpinned-tag` by `id` alone turns that query back
+  on ([#62](https://github.com/ROCm/rocm-security-gh/pull/62)).
 
 ## [v1.0.9] - 2026-11-18
 
