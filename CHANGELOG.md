@@ -19,6 +19,19 @@ ones:
 
 ## [Unreleased]
 
+### Added
+
+- `codeql_on_pull_request` input on `security-baseline.yml`, default
+  `false`. Set it to `true` to keep running CodeQL on pull requests.
+
+### Changed
+
+- CodeQL no longer analyses `pull_request` events by default; it runs in
+  scheduled, push and manually dispatched scans. On a pull request the
+  `codeql / complete` check still succeeds and reports CodeQL as disabled,
+  so branch protection that requires it is unaffected. Gitleaks, zizmor,
+  bandit and trivy still run on every pull request.
+
 ## [v1.0.9] - 2026-11-18
 
 ### Scanner versions

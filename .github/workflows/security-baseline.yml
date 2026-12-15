@@ -73,6 +73,17 @@ on:
         required: false
         type: string
         default: ""
+      codeql_on_pull_request:
+        description: >-
+          Run CodeQL analysis on pull_request events. Defaults to false
+          because CodeQL builds a database of the whole repository on
+          every run; the caller's scheduled and push scans still run it.
+          When false, the 'codeql / complete' check still reports success
+          on pull requests, so branch protection that requires it is
+          unaffected. The other scanners run on pull requests either way.
+        required: false
+        type: boolean
+        default: false
       gitleaks_config_path:
         description: >-
           Optional path to the repository's gitleaks TOML config,
@@ -156,6 +167,7 @@ jobs:
     uses: $/.github/workflows/codeql.yml
     with:
       config_path: ${{ inputs.codeql_config_path }}
+      run_on_pull_request: ${{ inputs.codeql_on_pull_request }}
       scan_mode: ${{ inputs.scan_mode }}
       timeout_minutes: ${{ inputs.timeout_minutes }}
 
