@@ -27,7 +27,8 @@ concurrency:
 
 jobs:
   security:
-    # CodeQL is included by the baseline and discovers supported languages.
+    # CodeQL runs only in the weekly scan; on pull requests the baseline
+    # reports it as disabled unless `codeql_on_pull_request: true` is set.
     # Artifact and PR access let the baseline update its findings comment.
     permissions:
       contents: read

@@ -15,6 +15,7 @@ from security_scanners.utils.compute_codeql_matrix import (
     DETECTION_LANGUAGES_AND_TREE,
     DETECTION_LANGUAGES_ONLY,
     DETECTION_PRIVATE_REPOSITORY_POLICY,
+    DETECTION_PULL_REQUEST_POLICY,
     DETECTION_TREE_ONLY,
     MAX_BUILDLESS_CPP_FILES,
     ChangedFiles,
@@ -819,9 +820,11 @@ class MainTest(unittest.TestCase):
             "GITHUB_TOKEN": "t0ken",
             "GITHUB_OUTPUT": str(self._output),
             "GITHUB_STEP_SUMMARY": str(self._summary),
+            "GITHUB_EVENT_NAME": "push",
             "GITHUB_EVENT_PATH": "",
             "SCANNER_CHECKOUT_ROOT": str(self._checkout_root),
             "SCANNER_CODEQL_CONFIG_PATH": "",
+            "SCANNER_CODEQL_ON_PULL_REQUEST": "false",
             "SCANNER_REPOSITORY_PRIVATE": "false",
             "SCANNER_TIMEOUT_MINUTES": "",
         }
@@ -921,12 +924,35 @@ class MainTest(unittest.TestCase):
         self._env["SCANNER_TIMEOUT_MINUTES"] = "twenty"
         self.assertEqual(self._run(FakeApi(languages={"Python": 1})), 2)
 
-    def _with_pull_request(self, number: int = 7) -> None:
+    def _with_pull_request(self, number: int = 7, *, opted_in: bool = True) -> None:
         event = Path(self._tmp.name) / "event.json"
         event.write_text(
             json.dumps({"pull_request": {"number": number}}), encoding="utf-8"
         )
+        self._env["GITHUB_EVENT_NAME"] = "pull_request"
         self._env["GITHUB_EVENT_PATH"] = str(event)
+        self._env["SCANNER_CODEQL_ON_PULL_REQUEST"] = "true" if opted_in else "false"
+
+    def test_a_pull_request_without_opt_in_disables_codeql_without_api_calls(self):
+        self._with_pull_request(opted_in=False)
+        api = FakeApi(languages={"Python": 1}, tree=_tree(["tool.py"]))
+
+        self.assertEqual(self._run(api), 0)
+
+        outputs = self._outputs()
+        self.assertEqual(outputs["enabled"], "false")
+        self.assertEqual(json.loads(outputs["matrix"]), {"include": []})
+        self.assertEqual(outputs["detection_source"], DETECTION_PULL_REQUEST_POLICY)
+        self.assertEqual(api.paths_requested, [])
+        self.assertIn(
+            "codeql_on_pull_request",
+            self._summary.read_text(encoding="utf-8"),
+        )
+
+    def test_the_pull_request_opt_in_does_not_affect_other_events(self):
+        api = FakeApi(languages={"Python": 1}, tree=_tree(["tool.py"]))
+        self.assertEqual(self._run(api), 0)
+        self.assertEqual(self._outputs()["enabled"], "true")
 
     def test_changed_mode_narrows_to_the_pull_requests_languages(self):
         self._with_pull_request()

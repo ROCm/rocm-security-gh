@@ -53,7 +53,8 @@ scanner, which means:
 Inputs, all optional, describe the calling event, who reads the output,
 where repository-specific scanner configs live and how long the
 repository is willing to wait: `scan_mode`, `run_on_label_change`,
-`report_formats`, `scan_path`, `codeql_config_path`, the four
+`report_formats`, `scan_path`, `codeql_config_path`,
+`codeql_on_pull_request`, the four
 script-backed scanners' `<scanner>_config_path` inputs and
 `timeout_minutes`. The input descriptions in the workflow file are the
 authoritative reference.
@@ -282,6 +283,12 @@ dangerous sink several functions away from where it entered.
   that one in branch protection: which per-language checks exist depends
   on what the repository is written in and, on a pull request, on what it
   touched.
+- Pull requests are not analysed by default: CodeQL builds a database of
+  the whole repository on every run, so it belongs on the weekly scan. On a
+  `pull_request` event the plan job reports CodeQL as disabled and
+  `codeql / complete` still succeeds, so a branch protection rule requiring
+  it keeps passing. A repository that wants PR-time CodeQL sets
+  `codeql_on_pull_request: true`.
 - `scan_mode: changed` narrows which languages run to the ones the pull
   request touched.
 - `codeql_config_path` passes a config file from the scanned repository to

@@ -149,6 +149,7 @@ DETECTION_LANGUAGES_AND_CHANGED_FILES = "github-languages+changed-files"
 DETECTION_LANGUAGES_ONLY = "github-languages-only"
 DETECTION_TREE_ONLY = "exact-tree-fallback"
 DETECTION_PRIVATE_REPOSITORY_POLICY = "private-repository-policy"
+DETECTION_PULL_REQUEST_POLICY = "pull-request-policy"
 
 
 class JsonFetcher(Protocol):
@@ -739,33 +740,61 @@ def _changed_files_to_restrict_to(
     return changed_files
 
 
+def _disable_by_policy(*, message: str, reason: str, detection_source: str) -> int:
+    """Write the outputs of a run that analyses nothing, and succeed.
+
+    The plan and `complete` jobs still pass, so a branch protection rule
+    that requires `codeql / complete` is satisfied.
+    """
+    print(message)
+    gha_set_output(
+        {
+            "matrix": json.dumps({"include": []}),
+            "enabled": "false",
+            "selected_languages": "",
+            "config_path": "",
+            "config": "",
+            "skipped_languages": message,
+            "detection_source": detection_source,
+            "tree_truncated": "false",
+        }
+    )
+    gha_append_step_summary(
+        "### CodeQL language discovery\n\n"
+        f"- Disabled by policy: {reason}\n"
+        "- The other security scanners are unaffected."
+    )
+    return 0
+
+
 def main(argv: Sequence[str]) -> int:
     if argv:
         print(f"unexpected arguments: {' '.join(argv)}", file=sys.stderr)
         return 2
 
     if os.environ.get("SCANNER_REPOSITORY_PRIVATE", "").lower() == "true":
-        matrix = json.dumps({"include": []})
-        message = "CodeQL is disabled for private repositories by baseline policy"
-        print(message)
-        gha_set_output(
-            {
-                "matrix": matrix,
-                "enabled": "false",
-                "selected_languages": "",
-                "config_path": "",
-                "config": "",
-                "skipped_languages": message,
-                "detection_source": DETECTION_PRIVATE_REPOSITORY_POLICY,
-                "tree_truncated": "false",
-            }
+        return _disable_by_policy(
+            message="CodeQL is disabled for private repositories by baseline policy",
+            reason="this is a private repository.",
+            detection_source=DETECTION_PRIVATE_REPOSITORY_POLICY,
         )
-        gha_append_step_summary(
-            "### CodeQL language discovery\n\n"
-            "- Disabled by policy: this is a private repository.\n"
-            "- The other security scanners are unaffected."
+
+    if (
+        os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+        and os.environ.get("SCANNER_CODEQL_ON_PULL_REQUEST", "").lower() != "true"
+    ):
+        return _disable_by_policy(
+            message=(
+                "CodeQL does not run on pull requests unless the caller sets "
+                "codeql_on_pull_request: true"
+            ),
+            reason=(
+                "pull requests are not analysed unless the caller opts in "
+                "with `codeql_on_pull_request: true`; scheduled and push "
+                "scans still run CodeQL."
+            ),
+            detection_source=DETECTION_PULL_REQUEST_POLICY,
         )
-        return 0
 
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     sha = os.environ.get("GITHUB_SHA", "")
