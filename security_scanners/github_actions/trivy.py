@@ -365,9 +365,8 @@ def _determine_changed_audited_files(
 
     scan_root = scan_path.resolve()
     files: list[Path] = []
-    for raw in changed:
-        relpath = raw.strip()
-        if not relpath or not _is_audited_path(relpath):
+    for relpath in changed:
+        if not _is_audited_path(relpath):
             continue
         # `relpath` is relative to the repo root (`checkout_root`), not
         # to this process's cwd, so it must be re-anchored there before

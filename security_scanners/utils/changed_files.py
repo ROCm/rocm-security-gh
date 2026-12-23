@@ -129,8 +129,9 @@ def list_changed_files(
     Paths are relative to the root of the repository checked out at
     `checkout_root`, whichever directory git runs in. Deleted files are
     included: deleting a scanner's config hands the repository back to the
-    default one, which is as much a config change as editing it. Callers
-    that open the files must skip the ones that no longer exist.
+    default one, which is as much a config change as editing it. A renamed
+    file is listed under both its old and new path for the same reason.
+    Callers that open the files must skip the ones that no longer exist.
 
     `None` means the changes can't be determined: an event without a diff
     range (schedule, workflow_dispatch), a new ref, missing SHAs, a checkout
@@ -150,13 +151,27 @@ def list_changed_files(
     if revisions is None:
         return None
 
+    # `--no-renames` reports a rename as a deletion plus an addition, so the
+    # old path is listed too. `-z` prints paths verbatim and NUL-terminated;
+    # without it git quotes and escapes unusual ones, e.g. `naïve.py` as
+    # `"na\303\257ve.py"`. Paths are bytes to git, and `surrogateescape` lets
+    # one that isn't valid UTF-8 still open the file it names.
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--diff-filter=ACDMR", revisions],
+            [
+                "git",
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--diff-filter=ACDMRT",
+                revisions,
+            ],
             cwd=checkout_root,
             check=True,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
         )
     except subprocess.CalledProcessError as exc:
         log.warning(
@@ -166,4 +181,4 @@ def list_changed_files(
             exc.stderr.strip() if exc.stderr else "",
         )
         return None
-    return result.stdout.splitlines()
+    return [path for path in result.stdout.split("\0") if path]

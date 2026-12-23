@@ -1,6 +1,7 @@
 # Copyright Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -183,6 +184,33 @@ class PullRequestBehindItsBaseTest(_GitRepoTestCase):
         for scanner in _SCANNERS:
             with self.subTest(scanner=scanner.name):
                 self.assertIsNone(self._determine(scanner, event))
+
+    def test_a_config_the_pull_request_renames_widens_the_scan(self):
+        # `commit` gives every new file the same content, so git's rename
+        # detection pairs each deleted config with an added file.
+        retired = tuple(f"retired/{scanner.name}.txt" for scanner in _SCANNERS)
+        event = self._open_pull_request(
+            *retired, delete=self._CONFIGS, configs_predate_fork=True
+        )
+        for scanner in _SCANNERS:
+            with self.subTest(scanner=scanner.name):
+                self.assertIsNone(self._determine(scanner, event))
+
+    def test_lists_unusual_file_names_verbatim(self):
+        # Git quotes the first name by default, the next two whatever
+        # `core.quotePath` says. The last one isn't valid UTF-8.
+        names = (
+            "tools/naïve.py",
+            'tools/double"quote.py',
+            "tools/new\nline.py",
+            os.fsdecode(b"tools/caf\xe9.py"),
+        )
+        event = self._open_pull_request(*names)
+        changed = list_changed_files("pull_request", event, self.clone)
+        self.assertCountEqual(changed or [], names)
+        for name in names:
+            with self.subTest(name=ascii(name)):
+                self.assertTrue((self.clone / name).is_file())
 
 
 class UnusualPullRequestCheckoutTest(_GitRepoTestCase):

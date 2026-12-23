@@ -237,10 +237,10 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         # the new config ever reaching bandit.
         for config in ("bandit.yaml", "bandit.yml"):
             with self.subTest(config=config):
-                self.assertIsNone(self._changed(f"{config}\n"))
+                self.assertIsNone(self._changed(f"{config}\0"))
 
     def test_config_change_alongside_other_files_still_widens(self):
-        self.assertIsNone(self._changed("README.md\nbandit.yaml\n"))
+        self.assertIsNone(self._changed("README.md\0bandit.yaml\0"))
 
     def test_explicit_nested_config_change_widens(self):
         with mock.patch("bandit.subprocess.run") as run:
@@ -248,7 +248,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
                 mock.Mock(returncode=0, stdout="", stderr=""),
                 mock.Mock(
                     returncode=0,
-                    stdout="security_tools/bandit.yaml\n",
+                    stdout="security_tools/bandit.yaml\0",
                     stderr="",
                 ),
             ]
@@ -261,14 +261,14 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         self.assertIsNone(changed)
 
     def test_unrelated_yaml_does_not_widen_the_scan(self):
-        self.assertEqual(self._changed("docs/bandit.yaml\nREADME.md\n"), [])
+        self.assertEqual(self._changed("docs/bandit.yaml\0README.md\0"), [])
 
     def test_deleting_the_config_widens_the_scan(self):
         # Deleting a config switches the repository back to the default
         # one, which changes what counts as a finding everywhere. Git
         # only reports deletions when D is in --diff-filter, so this also
         # guards that flag.
-        self.assertIsNone(self._changed("bandit.yaml\n"))
+        self.assertIsNone(self._changed("bandit.yaml\0"))
 
     def test_the_diff_asks_git_for_deletions(self):
         with mock.patch("bandit.subprocess.run") as run:
@@ -282,12 +282,12 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
                 scan_path=Path("."),
             )
         diff_argv = run.call_args_list[1].args[0]
-        self.assertIn("--diff-filter=ACDMR", diff_argv)
+        self.assertIn("--diff-filter=ACDMRT", diff_argv)
 
     def test_a_deleted_python_file_is_not_scanned(self):
         # D widens the diff, so the filter now sees paths that no longer
         # exist; they must not reach bandit as scan targets.
-        self.assertEqual(self._changed("pkg/deleted.py\n"), [])
+        self.assertEqual(self._changed("pkg/deleted.py\0"), [])
 
     def test_a_broken_config_fails_the_pr_that_introduces_it(self):
         # The point of widening: bandit rejects the malformed config, and
@@ -311,7 +311,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         ):
             run.side_effect = [
                 mock.Mock(returncode=0, stdout="", stderr=""),
-                mock.Mock(returncode=0, stdout="bandit.yaml\n", stderr=""),
+                mock.Mock(returncode=0, stdout="bandit.yaml\0", stderr=""),
             ]
             exit_code = main(["--scan-mode", "changed", "--source-dir", "."])
         self.assertEqual(exit_code, 2)
@@ -340,7 +340,7 @@ class DetermineChangedPythonFilesTest(unittest.TestCase):
                 mock.Mock(returncode=0, stdout="", stderr=""),
                 mock.Mock(
                     returncode=0,
-                    stdout="pkg/module.py\ndocs/readme.md\n",
+                    stdout="pkg/module.py\0docs/readme.md\0",
                     stderr="",
                 ),
             ]
@@ -355,7 +355,7 @@ class DetermineChangedPythonFilesTest(unittest.TestCase):
         with mock.patch("bandit.subprocess.run") as run:
             run.side_effect = [
                 mock.Mock(returncode=0, stdout="", stderr=""),
-                mock.Mock(returncode=0, stdout="docs/readme.md\n", stderr=""),
+                mock.Mock(returncode=0, stdout="docs/readme.md\0", stderr=""),
             ]
             files = _determine_changed_python_files(
                 event_name="push",
@@ -392,7 +392,7 @@ class DetermineChangedPythonFilesTest(unittest.TestCase):
         with mock.patch("bandit.subprocess.run") as run:
             run.side_effect = [
                 mock.Mock(returncode=0, stdout="", stderr=""),
-                mock.Mock(returncode=0, stdout="pkg/module.py\n", stderr=""),
+                mock.Mock(returncode=0, stdout="pkg/module.py\0", stderr=""),
             ]
             files = _determine_changed_python_files(
                 event_name="push",

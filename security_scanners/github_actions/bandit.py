@@ -299,8 +299,7 @@ def _determine_changed_python_files(
 
     scan_root = scan_path.resolve()
     files: list[Path] = []
-    for raw in changed:
-        relpath = raw.strip()
+    for relpath in changed:
         if not relpath.endswith(_PYTHON_EXTENSIONS):
             continue
         # `relpath` is relative to the repo root (`checkout_root`), not
