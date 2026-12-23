@@ -32,6 +32,15 @@ ones:
   so branch protection that requires it is unaffected. Gitleaks, zizmor,
   bandit and trivy still run on every pull request.
 
+### Fixed
+
+- bandit, trivy and zizmor in `scan_mode: changed` no longer attribute the
+  base branch's changes to a pull request that is behind it. Such a pull
+  request could fail on findings in files it does not touch, and was
+  scanned in full when only the base branch had changed a scanner's config
+  or ignore file. A pull request that changes one itself is still scanned
+  in full.
+
 ## [v1.0.9] - 2026-11-18
 
 ### Scanner versions

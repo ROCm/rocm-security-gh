@@ -54,6 +54,7 @@ from security_scanners.utils.binary_checksums import (
     download_and_verify_tarball,
     expected_sha256,
 )
+from security_scanners.utils.changed_files import list_changed_files
 from security_scanners.utils.github_actions_api import (
     gha_append_step_summary,
     gha_load_github_event,
@@ -302,50 +303,6 @@ def _resolve_config_path(checkout_root: Path, configured_path: str = "") -> str:
     )
 
 
-def _event_str(event: Mapping[str, object], *keys: str) -> str:
-    """Return the nested string at `event[keys[0]][keys[1]]...`, or `""`."""
-    current: object = event
-    for key in keys:
-        if not isinstance(current, Mapping):
-            return ""
-        current = current.get(key)
-    return current if isinstance(current, str) else ""
-
-
-def _diff_range(event_name: str, event: Mapping[str, object]) -> tuple[str, str] | None:
-    """Return `(base_sha, head_sha)` for the calling event, or `None`.
-
-    `None` means "no diff range applicable" (workflow_dispatch,
-    schedule, new ref push, missing SHAs, etc.) and instructs callers
-    to fall back to a full scan.
-    """
-    if event_name in ("pull_request", "pull_request_target"):
-        base = _event_str(event, "pull_request", "base", "sha")
-        head = _event_str(event, "pull_request", "head", "sha")
-        if not base or not head:
-            log.warning("PR event missing base/head SHA; using the full scan scope")
-            return None
-        return (base, head)
-    if event_name == "push":
-        before = _event_str(event, "before")
-        after = _event_str(event, "after")
-        if not before or not after:
-            log.warning(
-                "Push event missing before/after SHA; using the full scan scope"
-            )
-            return None
-        # All-zero SHA means a new ref: nothing to diff against.
-        if set(before) <= {"0"}:
-            log.info("Push created a new ref; using the full scan scope")
-            return None
-        return (before, after)
-    log.info(
-        "Event '%s' has no diff range; using the full scan scope",
-        event_name or "<unset>",
-    )
-    return None
-
-
 def _is_audited_path(relpath: str) -> bool:
     """Return True if `relpath` matches an audited file pattern.
 
@@ -380,7 +337,7 @@ def _determine_changed_audited_files(
     either scan everything under `scan_path` or nothing.
 
     `checkout_root` is the scan target's git checkout (its repo root),
-    which this function runs `git` in explicitly: `scan_path` may point
+    which `list_changed_files` runs `git` in: `scan_path` may point
     at a subdirectory of the checkout, but `git diff --name-only`
     always prints paths relative to the repo *root*, not to the
     process's cwd or to whatever subdirectory `git` was invoked from.
@@ -394,50 +351,9 @@ def _determine_changed_audited_files(
     * `[paths…]` — at least one audited file changed; caller scans
       `scan_path` and gates on findings in these files' directories.
     """
-    diff = _diff_range(event_name, event)
-    if diff is None:
+    changed = list_changed_files(event_name, event, checkout_root)
+    if changed is None:
         return None
-    base_sha, head_sha = diff
-
-    # Best-effort fetch so the base SHA is reachable for the diff.
-    subprocess.run(
-        ["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha],
-        cwd=checkout_root,
-        check=False,
-        capture_output=True,
-    )
-
-    try:
-        result = subprocess.run(
-            [
-                "git",
-                "diff",
-                "--name-only",
-                # D is here for the config check below: deleting a config
-                # or ignore file switches the whole repository back to the
-                # default one, which is as much a config change as editing
-                # it. Deleted manifests reaching the filter is harmless,
-                # since the is_file() check below drops paths that no
-                # longer exist.
-                "--diff-filter=ACDMR",
-                f"{base_sha}..{head_sha}",
-            ],
-            cwd=checkout_root,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        log.warning(
-            "git diff %s..%s failed (rc=%s, stderr=%r); using the full scan scope",
-            base_sha,
-            head_sha,
-            exc.returncode,
-            exc.stderr.strip() if exc.stderr else "",
-        )
-        return None
-
-    changed = result.stdout.splitlines()
     config_change = find_config_change(changed, filenames=config_paths)
     if config_change is not None:
         log.info(

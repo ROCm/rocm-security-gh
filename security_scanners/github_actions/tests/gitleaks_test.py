@@ -23,10 +23,11 @@ from gitleaks import (
     _parse_report_formats,
     _resolve_config_path,
     _run_gitleaks,
-    _shallow_commits_in_range,
     get_gitleaks_binary,
     main,
 )
+
+from security_scanners.utils.git_history import shallow_commits_in_range
 
 
 class MainTest(unittest.TestCase):
@@ -346,18 +347,9 @@ class DetermineLogOptsTest(unittest.TestCase):
 
     def test_pull_request_returns_sha_range_without_no_merges(self):
         event = {"pull_request": {"base": {"sha": "aaa"}, "head": {"sha": "bbb"}}}
-        with (
-            mock.patch("gitleaks.subprocess.run") as run,
-            mock.patch("gitleaks._deepen_until_range_is_complete") as deepen,
-        ):
-            # `_determine_log_opts` does a best-effort fetch and then
-            # verifies the base commit is reachable with `rev-parse`.
-            run.side_effect = [
-                mock.Mock(returncode=0, stderr=""),
-                mock.Mock(returncode=0, stderr=""),
-            ]
+        with mock.patch("gitleaks.ensure_pull_request_history") as ensure:
             log_opts = _determine_log_opts("changed", "pull_request", event)
-        deepen.assert_called_once_with(Path("."), "aaa", "bbb")
+        ensure.assert_called_once_with(Path("."), "aaa", "bbb")
         self.assertEqual(log_opts, "aaa..bbb")
         self.assertNotIn("--no-merges", log_opts)
 
@@ -521,7 +513,7 @@ class ShallowPullRequestRangeTest(unittest.TestCase):
             "origin",
             self.base_sha,
         )
-        boundaries = _shallow_commits_in_range(
+        boundaries = shallow_commits_in_range(
             self._clone, f"{self.base_sha}..{self.head_sha}"
         )
         self.assertEqual(boundaries, {self.fork_point})
@@ -534,7 +526,7 @@ class ShallowPullRequestRangeTest(unittest.TestCase):
         self.assertEqual(self._range_commits(log_opts), [self.head_sha])
 
     def test_falls_back_to_full_history_when_deepening_is_not_enough(self):
-        with mock.patch("gitleaks._DEEPEN_STEPS", (1,)):
+        with mock.patch("security_scanners.utils.git_history._DEEPEN_STEPS", (1,)):
             log_opts = _determine_log_opts(
                 "changed", "pull_request", self.event, source_dir=self._clone
             )

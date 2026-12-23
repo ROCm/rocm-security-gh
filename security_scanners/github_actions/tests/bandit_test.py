@@ -18,7 +18,6 @@ from bandit import (
     _CONFIG_PATH,
     _SEVERITY_ORDER,
     _determine_changed_python_files,
-    _diff_range,
     _enrich_sarif_with_security_severity,
     _parse_report_formats,
     _resolve_config_path,
@@ -208,30 +207,6 @@ class ParseReportFormatsTest(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             _parse_report_formats("sarif,pdf")
         self.assertIn("'pdf'", str(ctx.exception))
-
-
-class DiffRangeTest(unittest.TestCase):
-    """Tests for `_diff_range`."""
-
-    def test_pull_request_returns_base_head(self):
-        event = {"pull_request": {"base": {"sha": "aaa"}, "head": {"sha": "bbb"}}}
-        self.assertEqual(_diff_range("pull_request", event), ("aaa", "bbb"))
-
-    def test_pull_request_missing_shas_returns_none(self):
-        event = {"pull_request": {"base": {}, "head": {}}}
-        self.assertIsNone(_diff_range("pull_request", event))
-
-    def test_push_returns_before_after(self):
-        self.assertEqual(
-            _diff_range("push", {"before": "abc", "after": "def"}),
-            ("abc", "def"),
-        )
-
-    def test_push_new_ref_returns_none(self):
-        self.assertIsNone(_diff_range("push", {"before": "0" * 40, "after": "abc"}))
-
-    def test_unknown_event_returns_none(self):
-        self.assertIsNone(_diff_range("workflow_dispatch", {}))
 
 
 class ConfigChangeWidensTheScanTest(unittest.TestCase):

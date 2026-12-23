@@ -181,6 +181,11 @@ file list. That is what makes a suppression visible in the run that adds it,
 and a broken config fail the PR that wrote it instead of the next unrelated
 one.
 
+On a pull request, "changed files" are the ones merging it would change.
+Files and configs that only the base branch changed since the pull request
+forked are not attributed to it, so a branch that is behind its base is not
+scanned in full because of a config change it does not contain.
+
 A repository that tunes detection this way owns the consequences: an
 allowlist wide enough to hide real findings will hide them. Prefer the
 narrowest expression of the exception (a path, a rule, a fingerprint)
