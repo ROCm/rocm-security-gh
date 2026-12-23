@@ -20,7 +20,6 @@ from trivy import (
     _TRIVY_TARBALL_FILENAME,
     _TRIVY_VERSION,
     _determine_changed_audited_files,
-    _diff_range,
     _is_audited_path,
     _parse_report_formats,
     _parse_scanners,
@@ -359,30 +358,6 @@ class TrivySubprocessEnvTest(unittest.TestCase):
         self.assertEqual(env.get("PATH"), "/bin")
 
 
-class DiffRangeTest(unittest.TestCase):
-    """Tests for `_diff_range`."""
-
-    def test_pull_request_returns_base_head(self):
-        event = {"pull_request": {"base": {"sha": "aaa"}, "head": {"sha": "bbb"}}}
-        self.assertEqual(_diff_range("pull_request", event), ("aaa", "bbb"))
-
-    def test_pull_request_missing_shas_returns_none(self):
-        event = {"pull_request": {"base": {}, "head": {}}}
-        self.assertIsNone(_diff_range("pull_request", event))
-
-    def test_push_returns_before_after(self):
-        self.assertEqual(
-            _diff_range("push", {"before": "abc", "after": "def"}),
-            ("abc", "def"),
-        )
-
-    def test_push_new_ref_returns_none(self):
-        self.assertIsNone(_diff_range("push", {"before": "0" * 40, "after": "abc"}))
-
-    def test_unknown_event_returns_none(self):
-        self.assertIsNone(_diff_range("workflow_dispatch", {}))
-
-
 class IsAuditedPathTest(unittest.TestCase):
     """Tests for `_is_audited_path`."""
 
@@ -443,10 +418,10 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
             ".trivyignore",
         ):
             with self.subTest(config=config):
-                self.assertIsNone(self._changed(f"{config}\n"))
+                self.assertIsNone(self._changed(f"{config}\0"))
 
     def test_config_change_alongside_other_files_still_widens(self):
-        self.assertIsNone(self._changed("README.md\n.trivyignore\n"))
+        self.assertIsNone(self._changed("README.md\0.trivyignore\0"))
 
     def test_explicit_nested_config_change_widens(self):
         with mock.patch("trivy.subprocess.run") as run:
@@ -454,7 +429,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
                 mock.Mock(returncode=0, stdout="", stderr=""),
                 mock.Mock(
                     returncode=0,
-                    stdout="security_tools/trivy.yaml\n",
+                    stdout="security_tools/trivy.yaml\0",
                     stderr="",
                 ),
             ]
@@ -470,7 +445,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         self.assertIsNone(changed)
 
     def test_unrelated_files_do_not_widen_the_scan(self):
-        self.assertEqual(self._changed("README.md\ndocs/trivy.yaml\n"), [])
+        self.assertEqual(self._changed("README.md\0docs/trivy.yaml\0"), [])
 
     def test_deleting_a_config_or_ignore_file_widens_the_scan(self):
         # Deleting either switches the repository back to the default
@@ -479,7 +454,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         # guards that flag.
         for config in ("trivy.yaml", ".trivyignore.yaml", ".trivyignore"):
             with self.subTest(config=config):
-                self.assertIsNone(self._changed(f"{config}\n"))
+                self.assertIsNone(self._changed(f"{config}\0"))
 
     def test_the_diff_asks_git_for_deletions(self):
         with mock.patch("trivy.subprocess.run") as run:
@@ -493,12 +468,12 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
                 scan_path=Path("."),
             )
         diff_argv = run.call_args_list[1].args[0]
-        self.assertIn("--diff-filter=ACDMR", diff_argv)
+        self.assertIn("--diff-filter=ACDMRT", diff_argv)
 
     def test_a_deleted_manifest_is_not_scanned(self):
         # D widens the diff, so the filter now sees paths that no longer
         # exist; they must not reach trivy as scan targets.
-        self.assertEqual(self._changed("deleted/requirements.txt\n"), [])
+        self.assertEqual(self._changed("deleted/requirements.txt\0"), [])
 
     def test_a_broken_config_fails_the_pr_that_introduces_it(self):
         # The point of widening: trivy rejects the malformed config, and
@@ -522,7 +497,7 @@ class ConfigChangeWidensTheScanTest(unittest.TestCase):
         ):
             run.side_effect = [
                 mock.Mock(returncode=0, stdout="", stderr=""),
-                mock.Mock(returncode=0, stdout="trivy.yaml\n", stderr=""),
+                mock.Mock(returncode=0, stdout="trivy.yaml\0", stderr=""),
             ]
             exit_code = main(["--scan-mode", "changed", "--source-dir", "."])
         self.assertEqual(exit_code, 2)
@@ -551,7 +526,7 @@ class DetermineChangedAuditedFilesTest(unittest.TestCase):
                 mock.Mock(returncode=0, stdout="", stderr=""),
                 mock.Mock(
                     returncode=0,
-                    stdout="app/requirements.txt\ndocs/readme.md\n",
+                    stdout="app/requirements.txt\0docs/readme.md\0",
                     stderr="",
                 ),
             ]
@@ -566,7 +541,7 @@ class DetermineChangedAuditedFilesTest(unittest.TestCase):
         with mock.patch("trivy.subprocess.run") as run:
             run.side_effect = [
                 mock.Mock(returncode=0, stdout="", stderr=""),
-                mock.Mock(returncode=0, stdout="docs/readme.md\n", stderr=""),
+                mock.Mock(returncode=0, stdout="docs/readme.md\0", stderr=""),
             ]
             files = _determine_changed_audited_files(
                 event_name="push",
@@ -607,7 +582,7 @@ class DetermineChangedAuditedFilesTest(unittest.TestCase):
                 mock.Mock(returncode=0, stdout="", stderr=""),
                 mock.Mock(
                     returncode=0,
-                    stdout="app/requirements.txt\n",
+                    stdout="app/requirements.txt\0",
                     stderr="",
                 ),
             ]
@@ -943,7 +918,7 @@ class IgnoreFileLocationTest(unittest.TestCase):
                         mock.Mock(returncode=0, stdout="", stderr=""),
                         mock.Mock(
                             returncode=0,
-                            stdout=f"{self.CONFIG_DIR}/{filename}\n",
+                            stdout=f"{self.CONFIG_DIR}/{filename}\0",
                             stderr="",
                         ),
                     ]
