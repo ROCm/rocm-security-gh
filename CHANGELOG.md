@@ -34,6 +34,9 @@ ones:
 
 ### Fixed
 
+- `Post PR findings` requests 25 changed files at a time to avoid GitHub
+  diff generation timeouts (HTTP 422) on large pull requests. It can still
+  retrieve all 3,000 files supported by the API.
 - bandit, trivy and zizmor in `scan_mode: changed` no longer attribute the
   base branch's changes to a pull request that is behind it. Such a pull
   request could fail on findings in files it does not touch, and was

@@ -45,6 +45,10 @@ _MAX_MEMBER_BYTES = 10 * 1024 * 1024
 _MAX_TOTAL_BYTES = 20 * 1024 * 1024
 _MAX_MEMBERS = 20
 _MAX_PAGES = 100
+# Large diffs can time out at 100 files per page. Allow a final empty page
+# when the response reaches GitHub's 3,000-file limit exactly.
+_PR_FILES_PER_PAGE = 25
+_MAX_PR_FILE_PAGES = 3000 // _PR_FILES_PER_PAGE + 1
 _CODEQL_ARTIFACT_RE = re.compile(r"^codeql-report-[A-Za-z0-9_.+-]+$")
 
 
@@ -182,24 +186,25 @@ class GitHubApi:
             raise ValueError("Artifact archive exceeds the compressed size limit")
         return raw
 
-    def paginated_array(self, path: str) -> list[object]:
+    def paginated_array(
+        self, path: str, *, per_page: int = 100, max_pages: int = _MAX_PAGES
+    ) -> list[object]:
         """Read every page from an endpoint whose response is a JSON array."""
 
         values: list[object] = []
         separator = "&" if "?" in path else "?"
-        for page in range(1, _MAX_PAGES + 1):
-            page_data = self.json(
-                "GET", f"{path}{separator}{urlencode({'per_page': 100, 'page': page})}"
-            )
+        for page in range(1, max_pages + 1):
+            query = urlencode({"per_page": per_page, "page": page})
+            page_data = self.json("GET", f"{path}{separator}{query}")
             if not isinstance(page_data, list):
                 raise RuntimeError(
                     f"GitHub API pagination response for {path} is not an array"
                 )
             values.extend(page_data)
-            if len(page_data) < 100:
+            if len(page_data) < per_page:
                 return values
         raise RuntimeError(
-            f"GitHub API pagination for {path} exceeded {_MAX_PAGES} pages"
+            f"GitHub API pagination for {path} exceeded {max_pages} pages"
         )
 
     def paginated_key(self, path: str, key: str) -> list[object]:
@@ -699,7 +704,9 @@ def main() -> int:
             run_url=f"{server_url}/{repository}/actions/runs/{run_id}",
         )
         file_payloads = api.paginated_array(
-            f"/repos/{context.repository}/pulls/{context.number}/files"
+            f"/repos/{context.repository}/pulls/{context.number}/files",
+            per_page=_PR_FILES_PER_PAGE,
+            max_pages=_MAX_PR_FILE_PAGES,
         )
         # The diff is only usable with these findings while it describes the
         # commit they came from.

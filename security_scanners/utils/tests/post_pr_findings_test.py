@@ -39,7 +39,9 @@ class FakeApi:
         self.downloads: dict[str, bytes | RuntimeError] = {}
         self.requests: list[tuple[str, str, Mapping[str, object] | None]] = []
 
-    def paginated_array(self, path: str) -> list[object]:
+    def paginated_array(
+        self, path: str, *, per_page: int = 100, max_pages: int = 100
+    ) -> list[object]:
         return self.arrays.get(path, [])
 
     def paginated_key(self, path: str, key: str) -> list[object]:
@@ -219,6 +221,27 @@ class GitHubApiPaginationTest(unittest.TestCase):
         api.json.side_effect = [[{"id": index} for index in range(100)], [{"id": 100}]]
         result = GitHubApi.paginated_array(api, "/items")
         self.assertEqual(len(result), 101)
+        self.assertEqual(api.json.call_count, 2)
+        api.json.assert_called_with("GET", "/items?per_page=100&page=2")
+
+    def test_pr_files_can_reach_the_github_limit(self):
+        api = mock.Mock(spec=GitHubApi)
+        files = list(range(3000))
+        api.json.side_effect = [files[i : i + 25] for i in range(0, 3000, 25)] + [[]]
+        result = GitHubApi.paginated_array(
+            api,
+            "/pulls/7/files",
+            per_page=post_pr_findings._PR_FILES_PER_PAGE,
+            max_pages=post_pr_findings._MAX_PR_FILE_PAGES,
+        )
+        self.assertEqual(result, files)
+        api.json.assert_called_with("GET", "/pulls/7/files?per_page=25&page=121")
+
+    def test_rejects_an_unterminated_page_sequence(self):
+        api = mock.Mock(spec=GitHubApi)
+        api.json.return_value = list(range(25))
+        with self.assertRaisesRegex(RuntimeError, "exceeded 2 pages"):
+            GitHubApi.paginated_array(api, "/items", per_page=25, max_pages=2)
         self.assertEqual(api.json.call_count, 2)
 
 
@@ -580,7 +603,14 @@ class MainTest(unittest.TestCase):
     def test_posts_a_comment_for_a_same_repository_pull_request(self):
         api = FakeApi()
         api.responses[("GET", "/repos/ROCm/example/pulls/7")] = pull_payload()
-        status, _ = self._run(api)
+        with mock.patch.object(
+            api, "paginated_array", wraps=api.paginated_array
+        ) as pages:
+            status, _ = self._run(api)
+        pages.assert_any_call(
+            "/repos/ROCm/example/pulls/7/files", per_page=25, max_pages=121
+        )
+        pages.assert_any_call("/repos/ROCm/example/issues/7/comments")
         self.assertEqual(status, 0)
         posts = [request for request in api.requests if request[0] == "POST"]
         self.assertEqual(len(posts), 1)
